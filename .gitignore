@@ -1,0 +1,31 @@
+# Vivado generated files and directories
+*.jou
+*.log
+*.str
+*.zip
+*.bit
+*.bin
+*.ltx
+*.dcp
+.Xil/
+*.cache/
+*.hw/
+*.ip_user_files/
+*.runs/
+*.sim/
+*.srcs/
+*.gen/
+
+# Simulation artifacts
+*.vcd
+*.wdb
+*.vvp
+xsim.dir/
+webtalk*
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/
