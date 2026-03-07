@@ -2,12 +2,16 @@
 
 Target Board: **Digilent Arty A7-100T** (`xc7a100tcsg324-1`)
 
+<p align="center">
+  <img src="diagrams/arty_a7_100t_board.jpg" alt="Digilent Arty A7-100T Board Callout" width="760">
+</p>
+
 ## 1. Program the FPGA
 1. Connect the Arty A7-100T to your PC via the Micro-USB port (shared JTAG + FT2232HQ USB-UART bridge).
-2. Ensure jumper **JP2 (`CK_RST`)** is not shorted.
+2. Ensure jumper **JP2 (`CK_RST`)** (callout 13) is not shorted.
 3. In Xilinx Vivado, synthesize, implement, and generate bitstream for `rtl/top_bridge.v` with `constraints/arty_a7_100t.xdc`.
 4. Open **Hardware Manager** -> **Open Target** -> **Auto Connect** -> **Program Device** (`top_bridge.bit`).
-5. Confirm the green **DONE** LED lights up on the board.
+5. Confirm the green **DONE** LED (callout 1) lights up on the board.
 
 ## 2. Configure Serial Terminal (PuTTY / Tera Term)
 1. Open **Device Manager** -> **Ports (COM & LPT)** and note the `USB Serial Port (COMx)` number.
