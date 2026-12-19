@@ -1,6 +1,6 @@
 # FPGA-Based Unidirectional I2C-to-UART Bridge (Verilog RTL)
 
-RTL design, behavioral verification, and Xilinx Artix-7 FPGA implementation of a dedicated hardware-level unidirectional **I2C-to-UART protocol bridge** using an asynchronous Gray-coded FIFO for clock domain crossing (CDC).
+RTL design, behavioral verification, and Xilinx Artix-7 FPGA implementation of a dedicated hardware-level unidirectional **I2C-to-UART protocol bridge** using an asynchronous Gray-coded FIFO (`async_fifo`) built for clock domain crossing (CDC).
 
 ## System Architecture
 
@@ -11,7 +11,7 @@ RTL design, behavioral verification, and Xilinx Artix-7 FPGA implementation of a
 ### Subsystem Block Diagrams
 
 #### Asynchronous FIFO (Cummings CDC Architecture)
-16x8 dual-port memory with Gray-coded read/write pointers synchronized via 2-stage flip-flop synchronizers for metastability-safe clock domain crossing.
+16x8 dual-port memory with Gray-coded read/write pointers synchronized via 2-stage flip-flop synchronizers for metastability-safe clock domain crossing (verified standalone across asynchronous 25 MHz / 100 MHz clocks in `tb/async_fifo_tb.v`).
 
 <p align="center">
   <img src="docs/diagrams/async_fifo_architecture.jpg" alt="Asynchronous FIFO Block Diagram" width="760">
@@ -33,7 +33,7 @@ i2c-to-uart-bridge-fpga/
 |   |-- async_fifo.v          # Parameterized Gray-coded asynchronous FIFO (16x8)
 |   |-- uart_tx.v             # Parameterized UART transmitter (9600 baud @ 100 MHz)
 |   |-- button_conditioner.v  # 2-FF sync + 21 ms debouncer + one-shot edge detector
-|   |-- system_top.v          # Full I2C -> FIFO -> UART top module (simulation)
+|   |-- system_top.v          # Full I2C -> FIFO -> UART top module (OOC & simulation)
 |   `-- top_bridge.v          # Arty A7-100T board wrapper (switches + button -> FIFO -> UART)
 |-- tb/
 |   |-- i2c_slave_tb.v        # Unit testbench for I2C address/data reception & ACK
@@ -70,42 +70,42 @@ i2c-to-uart-bridge-fpga/
 
 ## Verification & FPGA Implementation Results
 
-Synthesized, implemented, and validated in **Xilinx Vivado** on the **Digilent Arty A7-100T** (`xc7a100tcsg324-1`) at **100 MHz** (`10 ns` period).
+Synthesized, implemented, and validated in **AMD/Xilinx Vivado** targeting the **Digilent Arty A7-100T** (`xc7a100tcsg324-1`) at **100 MHz** (`10.000 ns` clock period).
 
-### Behavioral Simulation (`tb_system.v`)
-* External I2C master drives `START` -> Slave Address `0x3C` + Write (`0x78`) -> Payload `0xA5` -> `STOP`.
-* `i2c_slave` latches `8'hA5` (`i2c_data_out`) and pulses `i2c_w_en` for one cycle into `async_fifo`.
-* `fifo_empty` drops low, prompting `uart_tx` to assert `uart_r_en` and serialize `0xA5` over `o_TX` at 9600 baud.
+### Behavioral Simulation (`tb_system.v` & `async_fifo_tb.v`)
+- **End-to-end bridge (`tb_system.v`):** External I2C master drives `START` -> Slave Address `0x3C` + Write (`0x78`) -> ACK -> Payload `0xA5` -> ACK -> `STOP`. `i2c_slave` latches `8'hA5` (`i2c_data_out`) and pulses `i2c_w_en` into `async_fifo`; `fifo_empty` drops low and `uart_tx` asserts `uart_r_en` to serialize `0xA5` over `o_TX` at 9600 baud.
+- **Dual-clock CDC (`async_fifo_tb.v`):** Independently validates Gray-coded pointer synchronization and `w_full`/`r_empty` flag generation across asynchronous `25 MHz` write and `100 MHz` read clocks.
 
 ![Vivado Behavioral Simulation Waveform](results/simulation_waveform.jpg)
 
-### Timing Summary (100 MHz Constraint — All Constraints Met)
-| Metric | Value | Failing Endpoints |
+### Post-Route FPGA Implementation Comparison (100 MHz Constraint)
+- **`system_top` (Out-of-Context):** Full `i2c_slave -> async_fifo -> uart_tx` datapath (single `sys_clk` domain; `i2c_slave` oversamples `scl`/`sda` via 3-stage synchronizers).
+- **`top_bridge` (Board Bitstream):** Physical Arty A7-100T bring-up wrapper (`SW0-SW3` + `button_conditioner -> async_fifo -> uart_tx` over the FT2232HQ USB-UART link).
+
+| Metric | `system_top` (Full Bridge, OOC) | `top_bridge` (Arty A7 Board) |
 | :--- | :---: | :---: |
-| Worst Negative Slack (WNS) | `5.543 ns` | 0 / 170 |
-| Worst Hold Slack (WHS) | `0.121 ns` | 0 / 170 |
-| Worst Pulse Width Slack (WPWS) | `3.750 ns` | 0 / 100 |
+| **Slice LUTs** (of 63,400) | `74` (0.12%) | `66` (0.10%) |
+| **LUTRAM** (of 19,000) | `6` (0.03%) | `4` (0.02%) |
+| **Slice Registers / FFs** (of 126,800) | `100` (0.08%) | `91` (0.07%) |
+| **Block RAM / DSPs** | `0` / `0` | `0` / `0` |
+| **I/O Pins** (of 210) | OOC (no I/O buffers) | `8` (3.81%) |
+| **WNS @ 100 MHz** | `+6.369 ns` (0 / 215 failing) | `+5.543 ns` (0 / 170 failing) |
+| **Implied $f_{\max}$** | `~275.4 MHz` | `~224.4 MHz` |
+| **WHS** | `+0.097 ns` (0 / 215 failing) | `+0.121 ns` (0 / 170 failing) |
+| **WPWS** | `+3.750 ns` (0 / 112 failing) | `+3.750 ns` (0 / 100 failing) |
+| **Total On-Chip Power** | `0.085 W` (`0.001 W` dyn / `0.084 W` static) | `0.099 W` (`0.001 W` dyn / `0.097 W` static) |
+
+<details>
+<summary>View Vivado Board Reports (`top_bridge` Timing, Utilization & Power)</summary>
 
 ![Vivado Timing Summary](results/timing_report.jpg)
-
-### Post-Implementation Resource Utilization
-| Resource | Used | Available | Utilization |
-| :--- | :---: | :---: | :---: |
-| LUT | 66 | 63,400 | 0.10% |
-| LUTRAM | 4 | 19,000 | 0.02% |
-| Flip-Flops (FF) | 91 | 126,800 | 0.07% |
-| I/O | 8 | 210 | 3.81% |
-
 ![Vivado Utilization Summary](results/utilization_report.jpg)
-
-### Power Summary (Implemented Netlist)
-* **Total On-Chip Power:** `0.099 W` (`0.001 W` dynamic / `0.097 W` device static)
-* **Junction Temperature:** `25.4 C` (Thermal Margin: `59.6 C`)
-
 ![Vivado Power Report](results/power_report.jpg)
 
+</details>
+
 ## Hardware Validation & Execution Timeline
-* **Hardware Bring-Up:** See [`docs/HARDWARE_TEST_GUIDE.md`](docs/HARDWARE_TEST_GUIDE.md) for Arty A7-100T board programming, COM port setup, and PuTTY 9600-baud verification steps.
+- **Hardware Bring-Up:** See [`docs/HARDWARE_TEST_GUIDE.md`](docs/HARDWARE_TEST_GUIDE.md) for Arty A7-100T board programming, COM port setup, and PuTTY 9600-baud verification steps.
 
 <details>
 <summary>View Project Execution Gantt Chart</summary>
@@ -116,8 +116,8 @@ Synthesized, implemented, and validated in **Xilinx Vivado** on the **Digilent A
 
 ## Team
 Department of Electronics and Communication Engineering, B.M.S. College of Engineering (BMSCE), Bengaluru
-* **Ajith Kumar G**
-* **Akhilesh R**
-* **Amit Ravindra Hegde**
-* **Charanjeeth N.H.**
-* **Guide:** Prof. Suprith Kumar K S
+- **Ajith Kumar G**
+- **Akhilesh R**
+- **Amit Ravindra Hegde**
+- **Charanjeeth N.H.**
+- **Guide:** Prof. Suprith Kumar K S
