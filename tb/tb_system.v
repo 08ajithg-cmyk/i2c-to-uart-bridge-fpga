@@ -10,7 +10,7 @@ module tb_system;
     wire o_TX;
 
     // Open-drain I2C bus modeling
-    assign sda = (sda_drive == 1'b0) ? 1'b0 : 1'bz;
+    assign sda = (sda_drive === 1'b0) ? 1'b0 : 1'bz;
     pullup(sda);
 
     system_top uut (
